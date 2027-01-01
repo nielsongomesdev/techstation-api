@@ -6,6 +6,9 @@ export default async function authRoutes(fastify: FastifyInstance) {
 	fastify.post(
 		"/register",
 		{
+			config: {
+				rateLimit: { max: 5, timeWindow: "1 minute" },
+			},
 			schema: {
 				tags: ["Auth"],
 				description: "Registra um novo usuário e retorna um token JWT",
@@ -30,6 +33,9 @@ export default async function authRoutes(fastify: FastifyInstance) {
 	fastify.post(
 		"/login",
 		{
+			config: {
+				rateLimit: { max: 10, timeWindow: "1 minute" },
+			},
 			schema: {
 				tags: ["Auth"],
 				description: "Autentica um usuário e retorna um token JWT",
@@ -47,17 +53,20 @@ export default async function authRoutes(fastify: FastifyInstance) {
 	);
 
 	fastify.get("/profile", {
-		preHandler: [authenticate], // Protege a rota com o middleware de autenticação
+		preHandler: [authenticate],
 		schema: {
 			tags: ["Auth"],
 			description: "Retorna o perfil do usuário autenticado",
-			security: [{ bearerAuth: [] }], // Indica que a rota requer autenticação
-		}, 
+			security: [{ bearerAuth: [] }],
+		},
 	}, profile);
 
 	fastify.post(
 		"/google",
 		{
+			config: {
+				rateLimit: { max: 10, timeWindow: "1 minute" },
+			},
 			schema: {
 				tags: ["Auth"],
 				description: "Autentica um usuário via Google OAuth2 e retorna um token JWT",

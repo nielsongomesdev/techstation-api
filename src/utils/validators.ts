@@ -17,16 +17,25 @@ export const idParamSchema = z.object({
 	id: z.coerce.number().int().positive("ID inválido"),
 });
 
+const MAX_PASSWORD_BYTES = 72;
+
+const fitsPasswordLimit = (value: string) => Buffer.byteLength(value, "utf8") <= MAX_PASSWORD_BYTES;
+
+const emailSchema = z.email("Email inválido").max(254, "Email inválido");
+
 export const loginSchema = z.object({
-	email: z.email("Email inválido"),
-	password: z.string().min(6, "Senha deve ter no mínimo 6 caracteres"),
+	email: emailSchema,
+	password: z.string().min(1, "Senha é obrigatória").max(256, "Senha inválida"),
 });
 
 export const registerSchema = z.object({
-	firstName: z.string().min(1, "Nome é obrigatório"),
-	lastName: z.string().min(1, "Sobrenome é obrigatório"),
-	email: z.email("Email inválido"),
-	password: z.string().min(6, "Senha deve ter no mínimo 6 caracteres"),
+	firstName: z.string().trim().min(1, "Nome é obrigatório").max(80, "Nome deve ter no máximo 80 caracteres"),
+	lastName: z.string().trim().min(1, "Sobrenome é obrigatório").max(80, "Sobrenome deve ter no máximo 80 caracteres"),
+	email: emailSchema,
+	password: z
+		.string()
+		.min(8, "Senha deve ter no mínimo 8 caracteres")
+		.refine(fitsPasswordLimit, "Senha deve ter no máximo 72 bytes"),
 	cpf: z
 		.string()
 		.optional()
@@ -37,7 +46,7 @@ export const registerSchema = z.object({
 		.optional()
 		.transform(emptyToUndefined)
 		.refine((value) => value === undefined || !Number.isNaN(Date.parse(value)), "Data de nascimento inválida"),
-	phone: z.string().optional().transform(emptyToUndefined),
+	phone: z.string().max(20, "Telefone inválido").optional().transform(emptyToUndefined),
 });
 
 export const productFiltersSchema = z.object({
@@ -115,7 +124,6 @@ export const createOrderItemSchema = z.object({
 });
 
 export const createOrderSchema = z.object({
-	userId: z.number().int().optional(),
 	items: z.array(createOrderItemSchema).min(1, "Pedido deve ter pelo menos um item").max(50, "Pedido deve ter no máximo 50 itens"),
 	shippingAddress: z.object({
 		cep: z.string().regex(/^\d{8}$/, "CEP deve ter 8 dígitos"),
@@ -127,7 +135,7 @@ export const createOrderSchema = z.object({
 		state: z.string().length(2, "Estado deve ter 2 caracteres"),
 		country: z.string().default("BR"),
 	}),
-	paymentMethod: z.string().min(1, "Método de pagamento é obrigatório"),
+	paymentMethod: z.string().min(1, "Método de pagamento é obrigatório").max(40, "Método de pagamento inválido"),
 });
 
 export const updateOrderSchema = z.object({

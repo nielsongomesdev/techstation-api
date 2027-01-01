@@ -1,46 +1,64 @@
 import Fastify, { FastifyInstance } from "fastify";
-import "dotenv/config";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
-import productRoutes from "./routes/products.routes";
-import categoryRoutes from "./routes/categories.routes";
-import orderRoutes from "./routes/orders.routes";
+import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import scalar from "@scalar/fastify-api-reference";
 import jwt from "@fastify/jwt";
+import fastifyCookie from "@fastify/cookie";
+import { env } from "./config/env";
+import productRoutes from "./routes/products.routes";
+import categoryRoutes from "./routes/categories.routes";
+import orderRoutes from "./routes/orders.routes";
 import authRoutes from "./routes/auth.routes";
 import { errorHandler } from "./middlewares/error.middleware";
-import fastifyCookie from "@fastify/cookie";
-import { AUTH_COOKIE_NAME } from "./utils/auth-cookie";
+import { AUTH_COOKIE_NAME, SESSION_DURATION_IN_SECONDS } from "./utils/auth-cookie";
+import { AppError, ForbiddenError } from "./utils/errors";
 
-const PORT = parseInt(process.env.PORT ?? "3000");
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export async function buildApp(): Promise<FastifyInstance> {
+interface BuildAppOptions {
+	rateLimit?: boolean;
+}
+
+const isSameHost = (origin: string, host: string | undefined) => {
+	try {
+		return host !== undefined && new URL(origin).host === host;
+	} catch {
+		return false;
+	}
+};
+
+export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
 	const fastify = Fastify({
+		trustProxy: env.trustProxy,
 		logger: {
-			level: process.env.LOG_LEVEL || 'info',
+			level: env.logLevel,
 			serializers: {
 				req(request) {
 					return {
 						method: request.method,
 						url: request.url,
-						// ❌ NÃO logar body, headers com Authorization
 					};
 				},
 				res(reply) {
 					return {
 						statusCode: reply.statusCode,
 					};
-				}
-			}
-		}
+				},
+			},
+		},
 	});
-	
-	//permite manipular cookies nas requisições
+
+	fastify.setErrorHandler(errorHandler);
+
 	fastify.register(fastifyCookie);
 
 	fastify.register(jwt, {
-		secret: process.env.JWT_SECRET!,
+		secret: env.jwtSecret,
+		sign: {
+			expiresIn: SESSION_DURATION_IN_SECONDS,
+		},
 		cookie: {
 			cookieName: AUTH_COOKIE_NAME,
 			signed: false,
@@ -48,12 +66,42 @@ export async function buildApp(): Promise<FastifyInstance> {
 	});
 
 	fastify.register(cors, {
-		origin: true,
+		origin: [...env.corsOrigins],
 		credentials: true,
+		methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
 	});
 
 	fastify.register(helmet, {
 		contentSecurityPolicy: false,
+	});
+
+	if (options.rateLimit !== false) {
+		await fastify.register(rateLimit, {
+			global: true,
+			max: 300,
+			timeWindow: "1 minute",
+			errorResponseBuilder: () => new AppError("Muitas requisições. Tente novamente em instantes.", 429),
+		});
+	}
+
+	fastify.addHook("onRequest", async (request) => {
+		if (SAFE_METHODS.has(request.method)) {
+			return;
+		}
+
+		const origin = request.headers.origin;
+
+		if (!origin) {
+			return;
+		}
+
+		const normalizedOrigin = origin.replace(/\/+$/, "");
+
+		if (env.corsOrigins.includes(normalizedOrigin) || isSameHost(origin, request.headers.host)) {
+			return;
+		}
+
+		throw new ForbiddenError("Origem não permitida");
 	});
 
 	fastify.register(swagger, {
@@ -90,8 +138,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 	fastify.register(orderRoutes, { prefix: "/orders" });
 	fastify.register(authRoutes, { prefix: "/auth" });
 
-	
-	fastify.get("/", async (request, reply) => {
+	fastify.get("/", async () => {
 		return {
 			message: "TechStation API",
 			version: "1.0.0",
@@ -99,14 +146,12 @@ export async function buildApp(): Promise<FastifyInstance> {
 		};
 	});
 
-	fastify.get("/health", async (request, reply) => {
+	fastify.get("/health", async () => {
 		return {
 			status: "ok",
 			timestamp: new Date().toISOString(),
 		};
 	});
-
-	fastify.setErrorHandler(errorHandler);
 
 	await fastify.ready();
 

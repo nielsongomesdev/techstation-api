@@ -1,29 +1,32 @@
-import { FastifyRequest, FastifyReply } from "fastify";
+import { FastifyRequest } from "fastify";
 import { prisma } from "../utils/prisma";
+import { publicUserSelect } from "../utils/user-select";
+import { UnauthorizedError } from "../utils/errors";
 
-export const authenticate = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+const INVALID_SESSION_MESSAGE = "Token inválido ou expirado";
+
+export const authenticate = async (request: FastifyRequest): Promise<void> => {
+	let userId: unknown;
+
 	try {
-		await request.jwtVerify();
-		
-		// Extrair userId do token e buscar role do usuário
-		const userId = (request.user as any).userId;
-		
-		if (!userId) {
-			return reply.status(401).send({ message: "Token inválido. ID do usuário não encontrado." });
-		}
-		
-		const user = await prisma.user.findUnique({
-			where: { id: userId }
-		});
-		
-		if (!user) {
-			return reply.status(401).send({ message: "Usuário não encontrado." });
-		}
-
-		const { password, ...userWithoutPassword } = user;
-		
-		request.user = userWithoutPassword;
-	} catch (err) {
-		reply.status(401).send({ message: "Token inválido ou expirado" });
+		const payload = await request.jwtVerify<{ userId?: unknown }>();
+		userId = payload.userId;
+	} catch {
+		throw new UnauthorizedError(INVALID_SESSION_MESSAGE);
 	}
+
+	if (typeof userId !== "number" || !Number.isInteger(userId)) {
+		throw new UnauthorizedError(INVALID_SESSION_MESSAGE);
+	}
+
+	const user = await prisma.user.findUnique({
+		where: { id: userId },
+		select: publicUserSelect,
+	});
+
+	if (!user) {
+		throw new UnauthorizedError(INVALID_SESSION_MESSAGE);
+	}
+
+	request.user = user;
 };

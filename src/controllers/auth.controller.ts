@@ -1,9 +1,12 @@
 import { FastifyReply, FastifyRequest } from "fastify";
+import z from "zod";
 import { loginUser, loginWithGoogle, registerUser } from "../services/auth.service";
-import { AuthRequest, RegisterRequest } from "../types";
 import { loginSchema, registerSchema } from "../utils/validators";
 import { clearAuthCookie, setAuthCookie } from "../utils/auth-cookie";
-import { BadRequestError } from "../utils/errors";
+
+const googleLoginSchema = z.object({
+	credential: z.string().min(1, "Credencial do Google é obrigatória.").max(4096, "Credencial do Google inválida."),
+});
 
 const startSession = (request: FastifyRequest, reply: FastifyReply, userId: number) => {
 	const token = request.server.jwt.sign({ userId });
@@ -12,7 +15,7 @@ const startSession = (request: FastifyRequest, reply: FastifyReply, userId: numb
 };
 
 export const register = async (request: FastifyRequest, reply: FastifyReply) => {
-	const validation = registerSchema.parse(request.body as RegisterRequest);
+	const validation = registerSchema.parse(request.body);
 
 	const user = await registerUser(validation);
 
@@ -21,8 +24,8 @@ export const register = async (request: FastifyRequest, reply: FastifyReply) => 
 	reply.status(201).send({ user });
 };
 
-export const login = async (request: FastifyRequest<{ Body: AuthRequest }>, reply: FastifyReply) => {
-	const validation = loginSchema.parse(request.body as AuthRequest);
+export const login = async (request: FastifyRequest, reply: FastifyReply) => {
+	const validation = loginSchema.parse(request.body);
 
 	const user = await loginUser(validation);
 
@@ -34,15 +37,8 @@ export const login = async (request: FastifyRequest<{ Body: AuthRequest }>, repl
 export const profile = async (request: FastifyRequest, reply: FastifyReply) =>
 	reply.send({ user: request.user });
 
-export const googleLogin = async (
-	request: FastifyRequest<{ Body: { credential: string } }>,
-	reply: FastifyReply
-) => {
-	const { credential } = request.body;
-
-	if (!credential) {
-		throw new BadRequestError("Credencial do Google é obrigatória.");
-	}
+export const googleLogin = async (request: FastifyRequest, reply: FastifyReply) => {
+	const { credential } = googleLoginSchema.parse(request.body);
 
 	const user = await loginWithGoogle(credential);
 

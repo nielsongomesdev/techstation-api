@@ -24,7 +24,7 @@ export default async function orderRoutes(fastify: FastifyInstance) {
               enum: ['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED'],
               description: 'Filtrar por status do pedido',
             },
-            userId: { type: 'number', description: 'Filtrar por ID do usuário' },
+            userId: { type: 'number', description: 'Filtrar por ID do usuário (somente administradores)' },
             startDate: { type: 'string', format: 'date-time', description: 'Data inicial (ISO 8601)' },
             endDate: { type: 'string', format: 'date-time', description: 'Data final (ISO 8601)' },
           },
@@ -203,7 +203,6 @@ export default async function orderRoutes(fastify: FastifyInstance) {
           type: 'object',
           required: ['items', 'shippingAddress', 'paymentMethod'],
           properties: {
-            userId: { type: 'number', description: 'ID do usuário (opcional para guest checkout)' },
             items: {
               type: 'array',
               minItems: 1,

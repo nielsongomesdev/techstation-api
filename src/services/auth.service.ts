@@ -1,20 +1,17 @@
-import { AuthRequest, RegisterRequest } from "../types";
-import { prisma } from "../utils/prisma";
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcrypt";
 import { OAuth2Client } from "google-auth-library";
-import { ConflictError, UnauthorizedError } from "../utils/errors";
+import { AuthRequest, RegisterRequest } from "../types";
+import { env } from "../config/env";
+import { prisma } from "../utils/prisma";
+import { publicUserSelect } from "../utils/user-select";
+import { AppError, ConflictError, UnauthorizedError } from "../utils/errors";
 
-const publicUserSelect = {
-	id: true,
-	firstName: true,
-	lastName: true,
-	email: true,
-	cpf: true,
-	birthDate: true,
-	phone: true,
-	role: true,
-	createdAt: true,
-} as const;
+const PASSWORD_HASH_COST = 12;
+
+const INVALID_CREDENTIALS_MESSAGE = "As credenciais estão incorretas.";
+
+const timingEqualizerHash = bcrypt.hashSync(randomBytes(32).toString("hex"), PASSWORD_HASH_COST);
 
 export const registerUser = async (payload: RegisterRequest) => {
 	const emailInUse = await prisma.user.findUnique({
@@ -37,7 +34,7 @@ export const registerUser = async (payload: RegisterRequest) => {
 		}
 	}
 
-	const hashedPassword = await bcrypt.hash(payload.password, 10);
+	const hashedPassword = await bcrypt.hash(payload.password, PASSWORD_HASH_COST);
 
 	return prisma.user.create({
 		data: {
@@ -60,14 +57,10 @@ export const loginUser = async (data: AuthRequest) => {
 		select: { ...publicUserSelect, password: true },
 	});
 
-	if (!user || !user.password) {
-		throw new UnauthorizedError("As credenciais estão incorretas.");
-	}
+	const isValidPassword = await bcrypt.compare(data.password, user?.password ?? timingEqualizerHash);
 
-	const isValidPassword = await bcrypt.compare(data.password, user.password);
-
-	if (!isValidPassword) {
-		throw new UnauthorizedError("As credenciais estão incorretas.");
+	if (!user || !user.password || !isValidPassword) {
+		throw new UnauthorizedError(INVALID_CREDENTIALS_MESSAGE);
 	}
 
 	const { password, ...userWithoutPassword } = user;
@@ -75,13 +68,17 @@ export const loginUser = async (data: AuthRequest) => {
 	return userWithoutPassword;
 };
 
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+const googleClient = new OAuth2Client(env.googleClientId);
 
 export const loginWithGoogle = async (credential: string) => {
+	if (!env.googleClientId) {
+		throw new AppError("Login com Google indisponível", 503);
+	}
+
 	const ticket = await googleClient
 		.verifyIdToken({
 			idToken: credential,
-			audience: process.env.GOOGLE_CLIENT_ID,
+			audience: env.googleClientId,
 		})
 		.catch(() => {
 			throw new UnauthorizedError("Token do Google inválido");
@@ -89,7 +86,7 @@ export const loginWithGoogle = async (credential: string) => {
 
 	const payload = ticket.getPayload();
 
-	if (!payload || !payload.email) {
+	if (!payload || !payload.email || payload.email_verified !== true) {
 		throw new UnauthorizedError("Token do Google inválido");
 	}
 

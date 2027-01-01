@@ -1,69 +1,48 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import { orderFiltersSchema, createOrderSchema, updateOrderSchema, idParamSchema } from '../utils/validators'
-import { OrderFilters, CreateOrder, UpdateOrder } from '../types'
-import { getOrders, getOrderById, createOrder, updateOrder, cancelOrder } from '../services/orders.service'
+import { getOrders, getOrderById, createOrder, updateOrder, cancelOrder, OrderActor } from '../services/orders.service'
+
+const getActor = (request: FastifyRequest): OrderActor => ({
+  userId: request.user.id,
+  isAdmin: request.user.role === 'ADMIN',
+})
 
 export async function listOrders(request: FastifyRequest, reply: FastifyReply) {
-  const filters = orderFiltersSchema.parse(request.query as OrderFilters)
-  
-  // Extrair userId e role do token JWT
-  const user = request.user as any
-  const requestingUserId = user.userId
-  const isAdmin = user.role === 'ADMIN'
-  
-  const orders = await getOrders(filters, requestingUserId, isAdmin)
+  const filters = orderFiltersSchema.parse(request.query)
+
+  const orders = await getOrders(filters, getActor(request))
   reply.status(200).send(orders)
 }
 
-export async function getOrder(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+export async function getOrder(request: FastifyRequest, reply: FastifyReply) {
   const { id } = idParamSchema.parse(request.params)
-  
-  // Extrair userId e role do token JWT
-  const user = request.user as any
-  const requestingUserId = user.userId
-  const isAdmin = user.role === 'ADMIN'
-  
-  const order = await getOrderById(id, requestingUserId, isAdmin)
+
+  const order = await getOrderById(id, getActor(request))
   reply.status(200).send(order)
 }
 
 export async function createNewOrder(request: FastifyRequest, reply: FastifyReply) {
-  const data = createOrderSchema.parse(request.body as CreateOrder)
-  const order = await createOrder(data)
+  const data = createOrderSchema.parse(request.body)
+
+  const order = await createOrder(data, getActor(request))
   reply.status(201).send({
     message: 'Pedido criado com sucesso',
     orderId: order.id,
   })
 }
 
-export async function updateExistingOrder(
-  request: FastifyRequest<{ Params: { id: string } }>,
-  reply: FastifyReply
-) {
+export async function updateExistingOrder(request: FastifyRequest, reply: FastifyReply) {
   const { id } = idParamSchema.parse(request.params)
-  const data = updateOrderSchema.parse(request.body as UpdateOrder)
-  
-  // Extrair userId e role do token JWT
-  const user = request.user as any
-  const requestingUserId = user.userId
-  const isAdmin = user.role === 'ADMIN'
-  
-  const order = await updateOrder(id, data, requestingUserId, isAdmin)
+  const data = updateOrderSchema.parse(request.body)
+
+  const order = await updateOrder(id, data, getActor(request))
   reply.status(200).send(order)
 }
 
-export async function deleteExistingOrder(
-  request: FastifyRequest<{ Params: { id: string } }>,
-  reply: FastifyReply
-) {
+export async function deleteExistingOrder(request: FastifyRequest, reply: FastifyReply) {
   const { id } = idParamSchema.parse(request.params)
-  
-  // Extrair userId e role do token JWT
-  const user = request.user as any
-  const requestingUserId = user.userId
-  const isAdmin = user.role === 'ADMIN'
-  
-  await cancelOrder(id, requestingUserId, isAdmin)
+
+  await cancelOrder(id, getActor(request))
   reply.status(200).send({
     message: 'Pedido cancelado com sucesso',
   })
