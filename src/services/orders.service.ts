@@ -1,5 +1,7 @@
+import { Prisma } from '@prisma/client'
 import { OrderFilters, CreateOrder, UpdateOrder } from '../types'
 import { prisma } from '../utils/prisma'
+import { BadRequestError, ConflictError, NotFoundError } from '../utils/errors'
 
 export async function getOrders(filters: OrderFilters = {}, requestingUserId: any, isAdmin: boolean) {
   const page = filters.page || 1
@@ -91,106 +93,94 @@ export async function getOrderById(id: number, requestingUserId: any, isAdmin: b
   })
 
   if (!order) {
-    throw new Error('Pedido não encontrado')
+    throw new NotFoundError('Pedido não encontrado')
   }
 
   return order
 }
 
 export async function createOrder(data: CreateOrder) {
-  // 1. Buscar todos os produtos para validação
-  const productIds = data.items.map(item => item.productId)
+  const quantityByProductId = new Map<number, number>()
+
+  for (const item of data.items) {
+    quantityByProductId.set(item.productId, (quantityByProductId.get(item.productId) ?? 0) + item.quantity)
+  }
+
+  const productIds = [...quantityByProductId.keys()]
   const products = await prisma.product.findMany({
     where: { id: { in: productIds } },
-    include: { category: true },
   })
 
-  // 2. Validar que todos os produtos existem
   if (products.length !== productIds.length) {
     const foundIds = products.map(p => p.id)
     const missingIds = productIds.filter(id => !foundIds.includes(id))
-    throw new Error(`Produto(s) com ID ${missingIds.join(', ')} não encontrado(s)`)
+    throw new NotFoundError(`Produto(s) com ID ${missingIds.join(', ')} não encontrado(s)`)
   }
 
-  // 3. Criar mapa de produtos para acesso rápido
   const productMap = new Map(products.map(p => [p.id, p]))
 
-  // 4. Validações e cálculo de total
-  let calculatedTotal = 0
+  let calculatedTotal = new Prisma.Decimal(0)
 
   for (const item of data.items) {
     const product = productMap.get(item.productId)!
 
-    // Verificar se produto está ativo
     if (!product.active) {
-      throw new Error(`Produto ${product.name} está inativo`)
+      throw new BadRequestError(`Produto ${product.name} está inativo`)
     }
 
-    // Verificar estoque disponível
-    if (product.stock < item.quantity) {
-      throw new Error(
-        `Estoque insuficiente para ${product.name}. Disponível: ${product.stock}, solicitado: ${item.quantity}`
-      )
-    }
-
-    // Verificar se produto tem sizes e se size foi informado
-    const productSizes = (product.sizes as any) || []
+    const productSizes = Array.isArray(product.sizes) ? product.sizes : []
     if (productSizes.length > 0) {
       if (!item.size) {
-        throw new Error(`Produto ${product.name} requer seleção de tamanho`)
+        throw new BadRequestError(`Produto ${product.name} requer seleção de tamanho`)
       }
       if (!productSizes.includes(item.size)) {
-        throw new Error(`Tamanho ${item.size} não disponível para ${product.name}`)
+        throw new BadRequestError(`Tamanho ${item.size} não disponível para ${product.name}`)
       }
     }
 
-    // Calcular total (usar preço atual do produto como snapshot)
-    calculatedTotal += Number(product.price) * item.quantity
+    calculatedTotal = calculatedTotal.add(product.price.mul(item.quantity))
   }
 
-  // 5. Criar pedido com transação atômica
-  const order = await prisma.$transaction(async (tx) => {
-    // 5.1 Criar Order
-    const newOrder = await tx.order.create({
+  for (const [productId, quantity] of quantityByProductId) {
+    const product = productMap.get(productId)!
+
+    if (product.stock < quantity) {
+      throw new ConflictError(
+        `Estoque insuficiente para ${product.name}. Disponível: ${product.stock}, solicitado: ${quantity}`
+      )
+    }
+  }
+
+  return prisma.$transaction(async (tx) => {
+    for (const [productId, quantity] of quantityByProductId) {
+      const updated = await tx.product.updateMany({
+        where: { id: productId, active: true, stock: { gte: quantity } },
+        data: { stock: { decrement: quantity } },
+      })
+
+      if (updated.count !== 1) {
+        throw new ConflictError(`Estoque insuficiente para ${productMap.get(productId)!.name}`)
+      }
+    }
+
+    return tx.order.create({
       data: {
         userId: data.userId,
         total: calculatedTotal,
         status: 'PENDING',
-        shippingAddress: data.shippingAddress as any,
+        shippingAddress: data.shippingAddress as unknown as Prisma.InputJsonObject,
         paymentMethod: data.paymentMethod,
-      },
-    })
-
-    // 5.2 Criar OrderItems com snapshot de preço
-    await Promise.all(
-      data.items.map(item => {
-        const product = productMap.get(item.productId)!
-        return tx.orderItem.create({
-          data: {
-            orderId: newOrder.id,
+        items: {
+          create: data.items.map(item => ({
             productId: item.productId,
-            price: product.price,
+            price: productMap.get(item.productId)!.price,
             quantity: item.quantity,
             size: item.size,
-          },
-        })
-      })
-    )
-
-    // 5.3 Decrementar estoque de cada produto
-    await Promise.all(
-      data.items.map(item =>
-        tx.product.update({
-          where: { id: item.productId },
-          data: { stock: { decrement: item.quantity } },
-        })
-      )
-    )
-
-    return newOrder
+          })),
+        },
+      },
+    })
   })
-
-  return order
 }
 
 export async function updateOrder(id: number, data: UpdateOrder, requestingUserId: any, isAdmin: boolean) {
@@ -200,7 +190,7 @@ export async function updateOrder(id: number, data: UpdateOrder, requestingUserI
   })
 
   if (!existingOrder) {
-    throw new Error('Pedido não encontrado')
+    throw new NotFoundError('Pedido não encontrado')
   }
 
   // Atualizar pedido
@@ -243,17 +233,17 @@ export async function cancelOrder(id: number, requestingUserId: any, isAdmin: bo
   })
 
   if (!existingOrder) {
-    throw new Error('Pedido não encontrado')
+    throw new NotFoundError('Pedido não encontrado')
   }
 
   // Verificar se pedido já foi cancelado
   if (existingOrder.status === 'CANCELLED') {
-    throw new Error('Pedido já está cancelado')
+    throw new ConflictError('Pedido já está cancelado')
   }
 
   // Verificar se pedido já foi entregue
   if (existingOrder.status === 'DELIVERED') {
-    throw new Error('Não é possível cancelar um pedido já entregue')
+    throw new ConflictError('Não é possível cancelar um pedido já entregue')
   }
 
   // Atualizar status para CANCELLED (sem reversão de estoque)

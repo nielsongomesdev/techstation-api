@@ -2,97 +2,57 @@ import { FastifyReply, FastifyRequest } from "fastify";
 import { loginUser, loginWithGoogle, registerUser } from "../services/auth.service";
 import { AuthRequest, RegisterRequest } from "../types";
 import { loginSchema, registerSchema } from "../utils/validators";
+import { clearAuthCookie, setAuthCookie } from "../utils/auth-cookie";
+import { BadRequestError } from "../utils/errors";
 
-export const register = async (
-  request: FastifyRequest,
-  reply: FastifyReply
-) => {
-  // Lógica de registro de usuário
+const startSession = (request: FastifyRequest, reply: FastifyReply, userId: number) => {
+	const token = request.server.jwt.sign({ userId });
 
-  const validation = registerSchema.parse(request.body as RegisterRequest);
-
-  const user = await registerUser(validation, reply);
-
-  const token = request.server.jwt.sign({ userId: user.id });
-
-  reply.setCookie("techstation.token", token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24,
-  });
-
-  reply.status(201).send({
-    user
-  });
+	setAuthCookie(reply, token);
 };
 
-export const login = async (
-  request: FastifyRequest<{ Body: AuthRequest }>,
-  reply: FastifyReply
-) => {
-  const validation = loginSchema.parse(request.body as AuthRequest);
+export const register = async (request: FastifyRequest, reply: FastifyReply) => {
+	const validation = registerSchema.parse(request.body as RegisterRequest);
 
-  const user = await loginUser(validation, reply);
+	const user = await registerUser(validation);
 
-  if (!user) return;
+	startSession(request, reply, user.id);
 
-  const token = request.server.jwt.sign({ userId: user.id });
+	reply.status(201).send({ user });
+};
 
-  reply.setCookie("techstation.token", token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24,
-  });
+export const login = async (request: FastifyRequest<{ Body: AuthRequest }>, reply: FastifyReply) => {
+	const validation = loginSchema.parse(request.body as AuthRequest);
 
-  reply.status(200).send({
-    user,
-  });
+	const user = await loginUser(validation);
+
+	startSession(request, reply, user.id);
+
+	reply.status(200).send({ user });
 };
 
 export const profile = async (request: FastifyRequest, reply: FastifyReply) =>
-  reply.send(request.user);
+	reply.send({ user: request.user });
 
 export const googleLogin = async (
-  request: FastifyRequest<{ Body: { credential: string } }>,
-  reply: FastifyReply
+	request: FastifyRequest<{ Body: { credential: string } }>,
+	reply: FastifyReply
 ) => {
-  
-  const { credential } = request.body;
+	const { credential } = request.body;
 
-  if (!credential) {
-    reply.status(400).send({ message: "Credencial do Google é obrigatória." });
-    return;
-  }
+	if (!credential) {
+		throw new BadRequestError("Credencial do Google é obrigatória.");
+	}
 
-  // Lógica de login com Google OAuth2
-  const user = await loginWithGoogle(credential, reply);
+	const user = await loginWithGoogle(credential);
 
-  if (!user) return;
+	startSession(request, reply, user.id);
 
-  const token = request.server.jwt.sign({ userId: user.id });
-
-  reply.setCookie("syntaxwear.token", token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24,
-  });
-
-  reply.status(200).send({ user });
+	reply.status(200).send({ user });
 };
 
 export const signOut = async (request: FastifyRequest, reply: FastifyReply) => {
-  reply.clearCookie("syntaxwear.token", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-  });
+	clearAuthCookie(reply);
 
-  reply.status(200).send({ message: "Usuário deslogado com sucesso" });
+	reply.status(200).send({ message: "Usuário deslogado com sucesso" });
 };

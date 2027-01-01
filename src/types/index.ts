@@ -14,6 +14,7 @@ export interface CategoryFilters {
     page?: number;
     limit?: number;
     search?: string;
+    slug?: string;
 }
 
 export interface CreateCategory {
@@ -39,7 +40,7 @@ export interface RegisterRequest extends AuthRequest {
     firstName: string;
     lastName: string;
     cpf?: string;
-    dateOfBirth?: string;
+    birthDate?: string;
     phone?: string;
 }
 
@@ -65,7 +66,6 @@ export interface UpdateProduct extends Partial<CreateProduct> {
     active?: boolean;
 }
 
-// Order types
 export interface OrderFilters {
     page?: number;
     limit?: number;

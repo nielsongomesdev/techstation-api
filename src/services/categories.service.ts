@@ -1,15 +1,19 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../utils/prisma";
 import { CategoryFilters, CreateCategory, UpdateCategory } from "../types";
-import slugify from "slugify";
+import { ConflictError, NotFoundError } from "../utils/errors";
 
 export const getCategories = async (filters: CategoryFilters) => {
-	const { search, page = 1, limit = 10 } = filters;
+	const { search, slug, page = 1, limit = 10 } = filters;
 
-	const where: any = {
+	const where: Prisma.CategoryWhereInput = {
 		active: true,
 	};
 
-	// Filtro por busca no nome
+	if (slug && slug.trim()) {
+		where.slug = slug.trim().toLowerCase();
+	}
+
 	if (search && search.trim()) {
 		where.name = {
 			contains: search,
@@ -17,35 +21,25 @@ export const getCategories = async (filters: CategoryFilters) => {
 		};
 	}
 
-	// Paginação
-	const skip = (Number(page) - 1) * Number(limit);
-	const take = Number(limit);
+	const [categories, total] = await Promise.all([
+		prisma.category.findMany({
+			where,
+			skip: (page - 1) * limit,
+			take: limit,
+			orderBy: {
+				name: "asc",
+			},
+		}),
+		prisma.category.count({ where }),
+	]);
 
-	try {
-		// Buscar categorias com filtros
-		const [categories, total] = await Promise.all([
-			prisma.category.findMany({
-				where,
-				skip,
-				take,
-				orderBy: {
-					name: "asc",
-				},
-			}),
-			prisma.category.count({ where }),
-		]);
-
-		return {
-			data: categories,
-			total,
-			page,
-			limit,
-			totalPages: Math.ceil(total / limit),
-		};
-	} catch (error) {
-		console.error("Erro ao buscar categorias:", error);
-		throw error;
-	}
+	return {
+		data: categories,
+		total,
+		page,
+		limit,
+		totalPages: Math.ceil(total / limit),
+	};
 };
 
 export const getCategoryById = async (id: number) => {
@@ -54,7 +48,7 @@ export const getCategoryById = async (id: number) => {
 	});
 
 	if (!category) {
-		throw new Error("Categoria não encontrada");
+		throw new NotFoundError("Categoria não encontrada");
 	}
 
 	return category;
@@ -66,11 +60,10 @@ export const createCategory = async (data: CreateCategory) => {
 	});
 
 	if (existingCategory) {
-		throw new Error("Slug já existe. Escolha outro nome para a categoria.");
+		throw new ConflictError("Slug já existe. Escolha outro nome para a categoria.");
 	}
 
-	const newCategory = await prisma.category.create({ data });
-	return newCategory;
+	return prisma.category.create({ data });
 };
 
 export const updateCategory = async (id: number, data: UpdateCategory) => {
@@ -79,7 +72,7 @@ export const updateCategory = async (id: number, data: UpdateCategory) => {
 	});
 
 	if (!existingCategory) {
-		throw new Error("Categoria não encontrada");
+		throw new NotFoundError("Categoria não encontrada");
 	}
 
 	if (data.slug) {
@@ -88,16 +81,14 @@ export const updateCategory = async (id: number, data: UpdateCategory) => {
 		});
 
 		if (slugExists && slugExists.id !== id) {
-			throw new Error("Slug já existe. Escolha outro nome para a categoria.");
+			throw new ConflictError("Slug já existe. Escolha outro nome para a categoria.");
 		}
 	}
 
-	const updatedCategory = await prisma.category.update({
+	return prisma.category.update({
 		where: { id },
 		data,
 	});
-
-	return updatedCategory;
 };
 
 export const deleteCategory = async (id: number) => {
@@ -106,18 +97,17 @@ export const deleteCategory = async (id: number) => {
 	});
 
 	if (!existingCategory) {
-		throw new Error("Categoria não encontrada");
+		throw new NotFoundError("Categoria não encontrada");
 	}
 
-	// Cascata de soft delete: desativar todos os produtos da categoria
-	await prisma.product.updateMany({
-		where: { categoryId: id },
-		data: { active: false },
-	});
-
-	// Desativar a categoria
-	await prisma.category.update({
-		where: { id },
-		data: { active: false },
-	});
+	await prisma.$transaction([
+		prisma.product.updateMany({
+			where: { categoryId: id },
+			data: { active: false },
+		}),
+		prisma.category.update({
+			where: { id },
+			data: { active: false },
+		}),
+	]);
 };
