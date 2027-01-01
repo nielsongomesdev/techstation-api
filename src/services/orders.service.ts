@@ -1,30 +1,48 @@
 import { Prisma } from '@prisma/client'
 import { OrderFilters, CreateOrder, UpdateOrder } from '../types'
 import { prisma } from '../utils/prisma'
-import { BadRequestError, ConflictError, NotFoundError } from '../utils/errors'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../utils/errors'
 
-export async function getOrders(filters: OrderFilters = {}, requestingUserId: any, isAdmin: boolean) {
+export interface OrderActor {
+  userId: number
+  isAdmin: boolean
+}
+
+const ORDER_NOT_FOUND_MESSAGE = 'Pedido não encontrado'
+
+async function findOrderForActor(id: number, actor: OrderActor) {
+  const order = await prisma.order.findUnique({
+    where: { id },
+  })
+
+  if (!order || (!actor.isAdmin && order.userId !== actor.userId)) {
+    throw new NotFoundError(ORDER_NOT_FOUND_MESSAGE)
+  }
+
+  return order
+}
+
+export async function getOrders(filters: OrderFilters = {}, actor: OrderActor) {
   const page = filters.page || 1
   const limit = filters.limit || 10
   const skip = (page - 1) * limit
 
-  const where: any = {}
+  const where: Prisma.OrderWhereInput = {}
 
   if (filters.status) {
     where.status = filters.status
   }
 
-  if (filters.userId) {
+  if (!actor.isAdmin) {
+    where.userId = actor.userId
+  } else if (filters.userId) {
     where.userId = filters.userId
   }
 
   if (filters.startDate || filters.endDate) {
-    where.createdAt = {}
-    if (filters.startDate) {
-      where.createdAt.gte = new Date(filters.startDate)
-    }
-    if (filters.endDate) {
-      where.createdAt.lte = new Date(filters.endDate)
+    where.createdAt = {
+      gte: filters.startDate ? new Date(filters.startDate) : undefined,
+      lte: filters.endDate ? new Date(filters.endDate) : undefined,
     }
   }
 
@@ -66,7 +84,7 @@ export async function getOrders(filters: OrderFilters = {}, requestingUserId: an
   }
 }
 
-export async function getOrderById(id: number, requestingUserId: any, isAdmin: boolean) {
+export async function getOrderById(id: number, actor: OrderActor) {
   const order = await prisma.order.findUnique({
     where: { id },
     include: {
@@ -92,14 +110,14 @@ export async function getOrderById(id: number, requestingUserId: any, isAdmin: b
     },
   })
 
-  if (!order) {
-    throw new NotFoundError('Pedido não encontrado')
+  if (!order || (!actor.isAdmin && order.userId !== actor.userId)) {
+    throw new NotFoundError(ORDER_NOT_FOUND_MESSAGE)
   }
 
   return order
 }
 
-export async function createOrder(data: CreateOrder) {
+export async function createOrder(data: CreateOrder, actor: OrderActor) {
   const quantityByProductId = new Map<number, number>()
 
   for (const item of data.items) {
@@ -165,7 +183,7 @@ export async function createOrder(data: CreateOrder) {
 
     return tx.order.create({
       data: {
-        userId: data.userId,
+        userId: actor.userId,
         total: calculatedTotal,
         status: 'PENDING',
         shippingAddress: data.shippingAddress as unknown as Prisma.InputJsonObject,
@@ -183,22 +201,24 @@ export async function createOrder(data: CreateOrder) {
   })
 }
 
-export async function updateOrder(id: number, data: UpdateOrder, requestingUserId: any, isAdmin: boolean) {
-  // Verificar se pedido existe
-  const existingOrder = await prisma.order.findUnique({
-    where: { id },
-  })
+export async function updateOrder(id: number, data: UpdateOrder, actor: OrderActor) {
+  const existingOrder = await findOrderForActor(id, actor)
 
-  if (!existingOrder) {
-    throw new NotFoundError('Pedido não encontrado')
+  if (!actor.isAdmin) {
+    if (data.status !== undefined) {
+      throw new ForbiddenError('Apenas administradores podem alterar o status do pedido')
+    }
+
+    if (existingOrder.status !== 'PENDING') {
+      throw new ConflictError('O endereço só pode ser alterado enquanto o pedido está pendente')
+    }
   }
 
-  // Atualizar pedido
   const updatedOrder = await prisma.order.update({
     where: { id },
     data: {
       status: data.status,
-      shippingAddress: data.shippingAddress as any,
+      shippingAddress: data.shippingAddress as unknown as Prisma.InputJsonObject | undefined,
     },
     include: {
       user: {
@@ -226,27 +246,17 @@ export async function updateOrder(id: number, data: UpdateOrder, requestingUserI
   return updatedOrder
 }
 
-export async function cancelOrder(id: number, requestingUserId: any, isAdmin: boolean) {
-  // Verificar se pedido existe
-  const existingOrder = await prisma.order.findUnique({
-    where: { id },
-  })
+export async function cancelOrder(id: number, actor: OrderActor) {
+  const existingOrder = await findOrderForActor(id, actor)
 
-  if (!existingOrder) {
-    throw new NotFoundError('Pedido não encontrado')
-  }
-
-  // Verificar se pedido já foi cancelado
   if (existingOrder.status === 'CANCELLED') {
     throw new ConflictError('Pedido já está cancelado')
   }
 
-  // Verificar se pedido já foi entregue
   if (existingOrder.status === 'DELIVERED') {
     throw new ConflictError('Não é possível cancelar um pedido já entregue')
   }
 
-  // Atualizar status para CANCELLED (sem reversão de estoque)
   const cancelledOrder = await prisma.order.update({
     where: { id },
     data: { status: 'CANCELLED' },

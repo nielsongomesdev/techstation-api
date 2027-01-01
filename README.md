@@ -84,3 +84,13 @@ O seed cria 8 categorias, 25 produtos, 3 usuários de exemplo e 2 pedidos.
 
 * Ele **não roda em banco que já tem dados**. Para apagar tudo e recriar os dados de exemplo, use `SEED_RESET=true npm run prisma:seed`.
 * A senha dos usuários de exemplo vem de `SEED_USER_PASSWORD`. Sem essa variável, os usuários recebem uma senha aleatória e não conseguem entrar.
+
+## 🔒 Segurança
+
+* **Sessão:** o login grava um JWT com validade de 24 horas em cookie `HttpOnly`. Em produção o cookie é `Secure`, `SameSite=None` e `Partitioned`, porque o front e a API ficam em domínios diferentes.
+* **Senhas:** armazenadas com bcrypt (custo 12), entre 8 caracteres e 72 bytes. Contas criadas pelo Google não têm senha.
+* **Autorização:** cada usuário só lista, lê, altera e cancela os próprios pedidos; o dono do pedido vem do token, nunca do corpo da requisição. Mudança de status e gestão de produtos e categorias exigem o papel `ADMIN`.
+* **Origens:** o CORS aceita apenas os endereços de `CORS_ORIGINS`, e requisições de escrita vindas de outra origem são recusadas com 403.
+* **Limite de requisições:** 300 por minuto por IP em toda a API; 10 por minuto em login e login com Google e 5 por minuto em cadastro.
+* **Erros:** respostas 500 trazem apenas uma mensagem genérica; o detalhe fica no log do servidor.
+* **Configuração:** a API não sobe sem `DATABASE_URL` e sem um `JWT_SECRET` de pelo menos 32 caracteres. Veja as demais variáveis no `.env.example`.
