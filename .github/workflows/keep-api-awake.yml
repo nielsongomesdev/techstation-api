@@ -1,4 +1,4 @@
-name: Manter API acordada
+name: Manter API e banco acordados
 
 on:
   schedule:
@@ -13,9 +13,9 @@ concurrency:
 
 jobs:
   ping:
-    name: Chamar o healthcheck
+    name: Consultar a listagem de produtos
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Chamar o healthcheck da API
-        run: curl --fail --silent --show-error --retry 3 --retry-delay 10 --max-time 90 --output /dev/null https://techstation-api.onrender.com/health
+      - name: Chamar uma rota que consulta o banco
+        run: curl --fail --silent --show-error --retry 3 --retry-delay 10 --max-time 90 --output /dev/null "https://techstation-api.onrender.com/products?page=1&limit=1"
