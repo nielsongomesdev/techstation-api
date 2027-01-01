@@ -60,9 +60,13 @@ npm run prisma:seed
 # 4. Rodar em desenvolvimento
 npm run dev
 
-# 5. Rodar bateria de testes
+# 5. Rodar bateria de testes (exige TEST_DATABASE_URL, veja abaixo)
 npm run test
 ```
+
+### Testes
+
+Os testes são de integração: sobem a API e usam um PostgreSQL de verdade. Eles **apagam todos os dados** do banco indicado em `TEST_DATABASE_URL`, por isso só rodam se esse banco for local (`localhost`) e tiver `test` no nome, por exemplo `techstation_test`. As migrations são aplicadas nele automaticamente antes da execução.
 
 ## 🗄️ Banco de Dados
 
