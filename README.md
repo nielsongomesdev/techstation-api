@@ -81,6 +81,7 @@ npm run prisma:deploy
 ```
 
 * **Alterar o schema em desenvolvimento:** edite `prisma/schema.prisma` e rode `npm run prisma:migrate` para gerar a nova migration.
+* **Segurança por linha (RLS):** todas as tabelas têm RLS habilitado e nenhuma política, para que elas não fiquem acessíveis pela API de dados do Supabase. A aplicação precisa conectar com o usuário dono das tabelas, o mesmo que aplica as migrations; outro usuário do banco não enxerga nenhuma linha.
 
 ### Seed
 
