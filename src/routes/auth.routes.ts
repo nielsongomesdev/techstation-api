@@ -74,11 +74,9 @@ export default async function authRoutes(fastify: FastifyInstance) {
 	);
 
 	fastify.post("/signout", {
-		preHandler: [authenticate], // Protege a rota com o middleware de autenticação
 		schema: {
 			tags: ["Auth"],
 			description: "Faz logout do usuário removendo o cookie JWT",
-			security: [{ bearerAuth: [] }], // Indica que a rota requer autenticação
-		}, 
+		},
 	}, signOut);
 }

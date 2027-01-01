@@ -1,112 +1,116 @@
-import { FastifyReply } from "fastify";
 import { AuthRequest, RegisterRequest } from "../types";
 import { prisma } from "../utils/prisma";
 import bcrypt from "bcrypt";
 import { OAuth2Client } from "google-auth-library";
+import { ConflictError, UnauthorizedError } from "../utils/errors";
 
-export const registerUser = async ( payload: RegisterRequest, reply: FastifyReply) => {
-  const existingUser = await prisma.user.findFirst({
-    where: {
-      OR: [{ email: payload.email }, { cpf: payload.cpf }],
-    },
-  });
+const publicUserSelect = {
+	id: true,
+	firstName: true,
+	lastName: true,
+	email: true,
+	cpf: true,
+	birthDate: true,
+	phone: true,
+	role: true,
+	createdAt: true,
+} as const;
 
-  if (existingUser) {
-    if (existingUser.email === payload.email) {
-      return reply.status(409).send({ message: "E-mail já cadastrado" });
-    }
+export const registerUser = async (payload: RegisterRequest) => {
+	const emailInUse = await prisma.user.findUnique({
+		where: { email: payload.email },
+		select: { id: true },
+	});
 
-    if (existingUser.cpf === payload.cpf) {
-      return reply.status(409).send({ message: "CPF já cadastrado" });
-    }
-  }
-  const hashedPassword = await bcrypt.hash(payload.password, 10);
+	if (emailInUse) {
+		throw new ConflictError("E-mail já cadastrado");
+	}
 
-  const newUser = await prisma.user.create({
-    data: {
-      firstName: payload.firstName,
-      lastName: payload.lastName,
-      email: payload.email,
-      password: hashedPassword,
-      cpf: payload.cpf,
-      birthDate: payload.dateOfBirth || undefined,
-      phone: payload.phone,
-      role: "USER",
-    },
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      email: true,
-      cpf: true,
-      birthDate: true,
-      phone: true,
-      role: true,
-      createdAt: true,
-    },
-  });
+	if (payload.cpf) {
+		const cpfInUse = await prisma.user.findUnique({
+			where: { cpf: payload.cpf },
+			select: { id: true },
+		});
 
-  return newUser;
+		if (cpfInUse) {
+			throw new ConflictError("CPF já cadastrado");
+		}
+	}
+
+	const hashedPassword = await bcrypt.hash(payload.password, 10);
+
+	return prisma.user.create({
+		data: {
+			firstName: payload.firstName,
+			lastName: payload.lastName,
+			email: payload.email,
+			password: hashedPassword,
+			cpf: payload.cpf,
+			birthDate: payload.birthDate ? new Date(payload.birthDate) : undefined,
+			phone: payload.phone,
+			role: "USER",
+		},
+		select: publicUserSelect,
+	});
 };
 
-export const loginUser = async (data: AuthRequest, reply: FastifyReply) => {
-  const user = await prisma.user.findUnique({
-    where: { email: data.email },
-  });
+export const loginUser = async (data: AuthRequest) => {
+	const user = await prisma.user.findUnique({
+		where: { email: data.email },
+		select: { ...publicUserSelect, password: true },
+	});
 
-  if (!user || !user.password) {
-    reply.status(409).send({ message: "As credencias estão incorretas." });
-    return;
-  }
+	if (!user || !user.password) {
+		throw new UnauthorizedError("As credenciais estão incorretas.");
+	}
 
-  const isValidPassword = await bcrypt.compare(data.password, user.password);
+	const isValidPassword = await bcrypt.compare(data.password, user.password);
 
-  if (!isValidPassword) {
-    reply.status(409).send({ message: "As credencias estão incorretas." });
-    return;
-  }
+	if (!isValidPassword) {
+		throw new UnauthorizedError("As credenciais estão incorretas.");
+	}
 
-  // Remover password antes de retornar
-  const { password, ...userWithoutPassword } = user;
+	const { password, ...userWithoutPassword } = user;
 
-  return userWithoutPassword;
+	return userWithoutPassword;
 };
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
-export const loginWithGoogle = async (
-  credential: string,
-  reply: FastifyReply
-) => {
-  const ticket = await googleClient.verifyIdToken({
-    idToken: credential,
-    audience: process.env.GOOGLE_CLIENT_ID,
-  });
+export const loginWithGoogle = async (credential: string) => {
+	const ticket = await googleClient
+		.verifyIdToken({
+			idToken: credential,
+			audience: process.env.GOOGLE_CLIENT_ID,
+		})
+		.catch(() => {
+			throw new UnauthorizedError("Token do Google inválido");
+		});
 
-  const payload = ticket.getPayload();
+	const payload = ticket.getPayload();
 
-  if (!payload || !payload.email) {
-	// 401 Unauthorized
-	reply.status(401).send({ message: "Token do Google inválido" });
-	return;
-  }
+	if (!payload || !payload.email) {
+		throw new UnauthorizedError("Token do Google inválido");
+	}
 
-  const { email, given_name, family_name } = payload;
+	const { email, given_name, family_name } = payload;
 
-  let user = await prisma.user.findUnique({ where: { email } });
-
-  if (!user) {
-	user = await prisma.user.create({
-	  data: {
-		firstName: given_name || "",
-		lastName: family_name || "",
-		email,
-		role: "USER",
-	  },
+	const existingUser = await prisma.user.findUnique({
+		where: { email },
+		select: publicUserSelect,
 	});
-  }
 
-  // Remover password antes de retornar
-  const { password, ...userWithoutPassword } = user;
-  return userWithoutPassword;
+	if (existingUser) {
+		return existingUser;
+	}
+
+	return prisma.user.create({
+		data: {
+			firstName: given_name || "",
+			lastName: family_name || "",
+			email,
+			role: "USER",
+		},
+		select: publicUserSelect,
+	});
 };

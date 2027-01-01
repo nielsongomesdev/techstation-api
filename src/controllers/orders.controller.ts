@@ -1,5 +1,5 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
-import { orderFiltersSchema, createOrderSchema, updateOrderSchema } from '../utils/validators'
+import { orderFiltersSchema, createOrderSchema, updateOrderSchema, idParamSchema } from '../utils/validators'
 import { OrderFilters, CreateOrder, UpdateOrder } from '../types'
 import { getOrders, getOrderById, createOrder, updateOrder, cancelOrder } from '../services/orders.service'
 
@@ -16,7 +16,7 @@ export async function listOrders(request: FastifyRequest, reply: FastifyReply) {
 }
 
 export async function getOrder(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
-  const id = parseInt(request.params.id, 10)
+  const { id } = idParamSchema.parse(request.params)
   
   // Extrair userId e role do token JWT
   const user = request.user as any
@@ -40,7 +40,7 @@ export async function updateExistingOrder(
   request: FastifyRequest<{ Params: { id: string } }>,
   reply: FastifyReply
 ) {
-  const id = parseInt(request.params.id, 10)
+  const { id } = idParamSchema.parse(request.params)
   const data = updateOrderSchema.parse(request.body as UpdateOrder)
   
   // Extrair userId e role do token JWT
@@ -56,7 +56,7 @@ export async function deleteExistingOrder(
   request: FastifyRequest<{ Params: { id: string } }>,
   reply: FastifyReply
 ) {
-  const id = parseInt(request.params.id, 10)
+  const { id } = idParamSchema.parse(request.params)
   
   // Extrair userId e role do token JWT
   const user = request.user as any

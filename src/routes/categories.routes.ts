@@ -19,6 +19,7 @@ export default async function categoryRoutes(fastify: FastifyInstance) {
 						page: { type: "number", description: "Número da página" },
 						limit: { type: "number", description: "Itens por página" },
 						search: { type: "string", description: "Busca por nome" },
+						slug: { type: "string", description: "Filtra pelo slug exato da categoria" },
 					},
 				},
 				response: {

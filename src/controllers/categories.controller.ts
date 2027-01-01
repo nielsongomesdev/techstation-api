@@ -1,17 +1,18 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { CategoryFilters, CreateCategory, UpdateCategory } from "../types";
 import { getCategories, getCategoryById, createCategory, updateCategory, deleteCategory } from "../services/categories.service";
-import { categoryFiltersSchema, createCategorySchema, updateCategorySchema } from "../utils/validators";
+import { categoryFiltersSchema, createCategorySchema, idParamSchema, updateCategorySchema } from "../utils/validators";
 import { generateSlug } from "../utils/slug";
 
 export const listCategories = async (request: FastifyRequest<{ Querystring: CategoryFilters }>, reply: FastifyReply) => {
 	const filters = categoryFiltersSchema.parse(request.query);
-	const result = await getCategories(filters as CategoryFilters);
+	const result = await getCategories(filters);
 	reply.status(200).send(result);
 };
 
 export const getCategory = async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
-	const category = await getCategoryById(Number(request.params.id));
+	const { id } = idParamSchema.parse(request.params);
+	const category = await getCategoryById(id);
 	reply.status(200).send(category);
 };
 
@@ -27,7 +28,7 @@ export const createNewCategory = async (request: FastifyRequest<{ Body: CreateCa
 };
 
 export const updateExistingCategory = async (request: FastifyRequest<{ Params: { id: string }; Body: Partial<CreateCategory> }>, reply: FastifyReply) => {
-	const { id } = request.params;
+	const { id } = idParamSchema.parse(request.params);
 	const body = request.body;
 
 	const validate = updateCategorySchema.parse(body);
@@ -36,12 +37,12 @@ export const updateExistingCategory = async (request: FastifyRequest<{ Params: {
 		validate.slug = generateSlug(validate.name);
 	}
 
-	const category = await updateCategory(Number(id), validate);
+	const category = await updateCategory(id, validate);
 	reply.status(200).send(category);
 };
 
 export const deleteExistingCategory = async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
-	const { id } = request.params;
-	await deleteCategory(Number(id));
+	const { id } = idParamSchema.parse(request.params);
+	await deleteCategory(id);
 	reply.status(204).send();
 };

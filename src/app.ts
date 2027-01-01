@@ -11,6 +11,7 @@ import jwt from "@fastify/jwt";
 import authRoutes from "./routes/auth.routes";
 import { errorHandler } from "./middlewares/error.middleware";
 import fastifyCookie from "@fastify/cookie";
+import { AUTH_COOKIE_NAME } from "./utils/auth-cookie";
 
 const PORT = parseInt(process.env.PORT ?? "3000");
 
@@ -41,7 +42,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 	fastify.register(jwt, {
 		secret: process.env.JWT_SECRET!,
 		cookie: {
-			cookieName: "techstation.token",
+			cookieName: AUTH_COOKIE_NAME,
 			signed: false,
 		},
 	});

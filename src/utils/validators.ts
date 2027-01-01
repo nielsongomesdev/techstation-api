@@ -1,5 +1,22 @@
 import z from "zod";
 
+const pageSchema = z.coerce.number().int().min(1, "Página deve ser no mínimo 1").optional();
+
+const limitSchema = z.coerce
+	.number()
+	.int()
+	.min(1, "Limite deve ser no mínimo 1")
+	.max(100, "Limite deve ser no máximo 100")
+	.optional();
+
+const onlyDigits = (value: string) => value.replace(/\D/g, "");
+
+const emptyToUndefined = (value: string | undefined) => (value === undefined || value.trim() === "" ? undefined : value);
+
+export const idParamSchema = z.object({
+	id: z.coerce.number().int().positive("ID inválido"),
+});
+
 export const loginSchema = z.object({
 	email: z.email("Email inválido"),
 	password: z.string().min(6, "Senha deve ter no mínimo 6 caracteres"),
@@ -10,14 +27,22 @@ export const registerSchema = z.object({
 	lastName: z.string().min(1, "Sobrenome é obrigatório"),
 	email: z.email("Email inválido"),
 	password: z.string().min(6, "Senha deve ter no mínimo 6 caracteres"),
-	cpf: z.string().optional(),
-	birthDate: z.string().optional(),
-	phone: z.string().optional(),
+	cpf: z
+		.string()
+		.optional()
+		.transform((value) => (value ? onlyDigits(value) : undefined))
+		.refine((value) => value === undefined || value.length === 11, "CPF deve ter 11 dígitos"),
+	birthDate: z
+		.string()
+		.optional()
+		.transform(emptyToUndefined)
+		.refine((value) => value === undefined || !Number.isNaN(Date.parse(value)), "Data de nascimento inválida"),
+	phone: z.string().optional().transform(emptyToUndefined),
 });
 
 export const productFiltersSchema = z.object({
-	page: z.coerce.number().int().min(1, "Página deve ser no mínimo 1").optional(),
-	limit: z.coerce.number().int().min(1, "Limite deve ser no mínimo 1").optional(),
+	page: pageSchema,
+	limit: limitSchema,
 	minPrice: z.coerce.number().nonnegative("Preço mínimo deve ser positivo").optional(),
 	maxPrice: z.coerce.number().nonnegative("Preço máximo deve ser positivo").optional(),
 	search: z.string().optional(),
@@ -28,9 +53,10 @@ export const productFiltersSchema = z.object({
 });
 
 export const categoryFiltersSchema = z.object({
-	page: z.coerce.number().int().min(1, "Página deve ser no mínimo 1").optional(),
-	limit: z.coerce.number().int().min(1, "Limite deve ser no mínimo 1").optional(),
+	page: pageSchema,
+	limit: limitSchema,
 	search: z.string().optional(),
+	slug: z.string().optional(),
 });
 
 export const createCategorySchema = z.object({
@@ -73,14 +99,9 @@ export const updateProductSchema = z.object({
 	categoryId: z.number().int().min(1, "ID de categoria inválido").optional(),
 });
 
-export const deleteProductSchema = z.object({
-	id: z.number().int().min(1, "ID inválido"),
-});
-
-// Order validation schemas
 export const orderFiltersSchema = z.object({
-	page: z.coerce.number().int().min(1, "Página deve ser no mínimo 1").optional(),
-	limit: z.coerce.number().int().min(1, "Limite deve ser no mínimo 1").optional(),
+	page: pageSchema,
+	limit: limitSchema,
 	status: z.enum(["PENDING", "PAID", "SHIPPED", "DELIVERED", "CANCELLED"]).optional(),
 	userId: z.coerce.number().int().optional(),
 	startDate: z.string().optional(),
@@ -89,13 +110,13 @@ export const orderFiltersSchema = z.object({
 
 export const createOrderItemSchema = z.object({
 	productId: z.number().int().min(1, "ID do produto inválido"),
-	quantity: z.number().int().min(1, "Quantidade deve ser no mínimo 1"),
+	quantity: z.number().int().min(1, "Quantidade deve ser no mínimo 1").max(100, "Quantidade deve ser no máximo 100"),
 	size: z.string().optional(),
 });
 
 export const createOrderSchema = z.object({
 	userId: z.number().int().optional(),
-	items: z.array(createOrderItemSchema).min(1, "Pedido deve ter pelo menos um item"),
+	items: z.array(createOrderItemSchema).min(1, "Pedido deve ter pelo menos um item").max(50, "Pedido deve ter no máximo 50 itens"),
 	shippingAddress: z.object({
 		cep: z.string().regex(/^\d{8}$/, "CEP deve ter 8 dígitos"),
 		street: z.string().min(1, "Rua é obrigatória"),
