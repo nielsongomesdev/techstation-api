@@ -54,7 +54,7 @@ export const loginUser = async (data: AuthRequest, reply: FastifyReply) => {
     where: { email: data.email },
   });
 
-  if (!user) {
+  if (!user || !user.password) {
     reply.status(409).send({ message: "As credencias estão incorretas." });
     return;
   }
@@ -101,7 +101,6 @@ export const loginWithGoogle = async (
 		firstName: given_name || "",
 		lastName: family_name || "",
 		email,
-		password: "", // Senha vazia, pois o login é via Google
 		role: "USER",
 	  },
 	});

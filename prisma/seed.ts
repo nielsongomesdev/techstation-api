@@ -1,4 +1,6 @@
 import 'dotenv/config'
+import { randomBytes } from 'node:crypto'
+import bcrypt from 'bcrypt'
 import { PrismaClient } from '@prisma/client'
 
 const prisma = new PrismaClient()
@@ -63,7 +65,7 @@ const products = [
     price: '459.99',
     colors: ['Black', 'White'],
     images: ['/images/teclado-mecanico.png'],
-    sizes: ['ANSI', 'ABNT2'], // Usando sizes para layout
+    sizes: ['ANSI', 'ABNT2'],
     stock: 120,
     active: true,
   },
@@ -357,169 +359,169 @@ const products = [
   },
 ]
 
-async function main() {
-  try {
-    // Limpar dados existentes (em ordem devido às FKs)
-    await prisma.orderItem.deleteMany({})
-    await prisma.order.deleteMany({})
-    await prisma.product.deleteMany({})
-    await prisma.category.deleteMany({})
-    await prisma.user.deleteMany({})
-    console.log('🗑️  Dados antigos removidos')
+const sampleUsers = [
+  {
+    firstName: 'João',
+    lastName: 'Silva',
+    email: 'joao@example.com',
+    cpf: '12345678901',
+    phone: '11999999999',
+    role: 'USER' as const,
+  },
+  {
+    firstName: 'Maria',
+    lastName: 'Santos',
+    email: 'maria@example.com',
+    phone: '11988888888',
+    role: 'USER' as const,
+  },
+  {
+    firstName: 'Admin',
+    lastName: 'System',
+    email: 'admin@example.com',
+    role: 'ADMIN' as const,
+  },
+]
 
-    // Criar usuários
-    const user1 = await prisma.user.create({
-      data: {
-        firstName: 'João',
-        lastName: 'Silva',
-        email: 'joao@example.com',
-        password: '$2b$10$K7L1OJ45/4Y2nIvhRVpCe.FPM0xLqc8y8eMONLr9xOhQ1lUPXIEki', // senha: password123
-        cpf: '12345678901',
-        phone: '11999999999',
-        role: 'USER',
-      },
-    })
+async function databaseHasData() {
+  const [users, categoriesCount, productsCount, orders] = await Promise.all([
+    prisma.user.count(),
+    prisma.category.count(),
+    prisma.product.count(),
+    prisma.order.count(),
+  ])
 
-    const user2 = await prisma.user.create({
-      data: {
-        firstName: 'Maria',
-        lastName: 'Santos',
-        email: 'maria@example.com',
-        password: '$2b$10$K7L1OJ45/4Y2nIvhRVpCe.FPM0xLqc8y8eMONLr9xOhQ1lUPXIEki', // senha: password123
-        phone: '11988888888',
-        role: 'USER',
-      },
-    })
+  return users + categoriesCount + productsCount + orders > 0
+}
 
-    const admin = await prisma.user.create({
-      data: {
-        firstName: 'Admin',
-        lastName: 'System',
-        email: 'admin@example.com',
-        password: '$2b$10$K7L1OJ45/4Y2nIvhRVpCe.FPM0xLqc8y8eMONLr9xOhQ1lUPXIEki', // senha: password123
-        role: 'ADMIN',
-      },
-    })
+async function resetDatabase() {
+  await prisma.$executeRawUnsafe(
+    'TRUNCATE TABLE "OrderItem", "Order", "Product", "Category", "User" RESTART IDENTITY CASCADE'
+  )
+}
 
-    console.log(`✅ 3 usuários criados (${user1.email}, ${user2.email}, ${admin.email})`)
+async function hashSamplePassword() {
+  const password = process.env.SEED_USER_PASSWORD
 
-    // Criar categorias
-    const createdCategories = await prisma.category.createMany({ data: categories })
-    console.log(`✅ ${createdCategories.count} categorias criadas`)
-
-    // Mapear categorias por slug para vincular os produtos de forma segura
-    const categoriesFromDb = await prisma.category.findMany({
-      select: {
-        id: true,
-        slug: true,
-      },
-    })
-
-    const categoryIdBySlug = new Map(categoriesFromDb.map((category) => [category.slug, category.id]))
-
-    // Adicionar categoryId aos produtos com base no categorySlug do próprio produto
-    const productsWithCategory = products.map(({ categorySlug, ...product }) => {
-      const categoryId = categoryIdBySlug.get(categorySlug)
-
-      if (!categoryId) {
-        throw new Error(`Categoria com slug "${categorySlug}" não encontrada`)
-      }
-
-      return {
-        ...product,
-        categoryId,
-      }
-    })
-
-    // Criar produtos
-    const createdProducts = await prisma.product.createMany({ data: productsWithCategory })
-    console.log(`✅ ${createdProducts.count} produtos criados com categorias vinculadas`)
-
-    // Buscar produtos criados para obter IDs
-    const tecladoK600 = await prisma.product.findUnique({ where: { slug: 'teclado-mecanico-k600' } })
-    const mouseProX = await prisma.product.findUnique({ where: { slug: 'mouse-ultralight-pro-x' } })
-    const monitorUltrawide = await prisma.product.findUnique({ where: { slug: 'monitor-ultrawide-34' } })
-    const cadeiraErgo = await prisma.product.findUnique({ where: { slug: 'cadeira-ergopro' } })
-
-    // Criar pedidos com OrderItems
-    const order1 = await prisma.order.create({
-      data: {
-        userId: user1.id,
-        total: 1269.88, // 2x K600 (459.99) + 1x Mouse Pro X (349.90)
-        status: 'PAID',
-        shippingAddress: {
-          cep: '01310100',
-          street: 'Av. Paulista',
-          number: '1578',
-          complement: 'Apto 101',
-          neighborhood: 'Bela Vista',
-          city: 'São Paulo',
-          state: 'SP',
-          country: 'BR',
-        },
-        paymentMethod: 'credit_card',
-        items: {
-          create: [
-            {
-              productId: tecladoK600!.id,
-              price: 459.99,
-              quantity: 2,
-              size: 'ANSI',
-            },
-            {
-              productId: mouseProX!.id,
-              price: 349.90,
-              quantity: 1,
-              size: 'Único',
-            },
-          ],
-        },
-      },
-    })
-
-    const order2 = await prisma.order.create({
-      data: {
-        userId: user2.id,
-        total: 4399.49, // 1x Monitor (2499.50) + 1x Cadeira (1899.99)
-        status: 'SHIPPED',
-        shippingAddress: {
-          cep: '20040020',
-          street: 'Av. Rio Branco',
-          number: '156',
-          neighborhood: 'Centro',
-          city: 'Rio de Janeiro',
-          state: 'RJ',
-          country: 'BR',
-        },
-        paymentMethod: 'pix',
-        items: {
-          create: [
-            {
-              productId: monitorUltrawide!.id,
-              price: 2499.50,
-              quantity: 1,
-              size: '34"',
-            },
-            {
-              productId: cadeiraErgo!.id,
-              price: 1899.99,
-              quantity: 1,
-              size: 'Único',
-            },
-          ],
-        },
-      },
-    })
-
-    console.log(`✅ 2 pedidos criados (Order IDs: ${order1.id}, ${order2.id})`)
-    
-    console.log('🎉 Seed TechStation finalizado com sucesso!')
-  } catch (error) {
-    console.error('❌ Erro no seed:', error)
-    process.exit(1)
-  } finally {
-    await prisma.$disconnect()
+  if (password && password.length < 8) {
+    throw new Error('SEED_USER_PASSWORD precisa ter pelo menos 8 caracteres')
   }
+
+  return bcrypt.hash(password ?? randomBytes(32).toString('hex'), 12)
+}
+
+async function main() {
+  if (await databaseHasData()) {
+    if (process.env.SEED_RESET !== 'true') {
+      throw new Error(
+        'O banco já tem dados. Para apagar tudo e recriar os dados de exemplo, rode com SEED_RESET=true.'
+      )
+    }
+
+    await resetDatabase()
+    console.log('Dados antigos removidos')
+  }
+
+  const passwordHash = await hashSamplePassword()
+
+  const [user1, user2] = await Promise.all(
+    sampleUsers.map((user) => prisma.user.create({ data: { ...user, password: passwordHash } }))
+  )
+  console.log(`${sampleUsers.length} usuários criados`)
+
+  const createdCategories = await prisma.category.createMany({ data: categories })
+  console.log(`${createdCategories.count} categorias criadas`)
+
+  const categoriesFromDb = await prisma.category.findMany({ select: { id: true, slug: true } })
+  const categoryIdBySlug = new Map(categoriesFromDb.map((category) => [category.slug, category.id]))
+
+  const productsWithCategory = products.map(({ categorySlug, ...product }) => {
+    const categoryId = categoryIdBySlug.get(categorySlug)
+
+    if (!categoryId) {
+      throw new Error(`Categoria com slug "${categorySlug}" não encontrada`)
+    }
+
+    return { ...product, categoryId }
+  })
+
+  const createdProducts = await prisma.product.createMany({ data: productsWithCategory })
+  console.log(`${createdProducts.count} produtos criados`)
+
+  const productsFromDb = await prisma.product.findMany({ select: { id: true, slug: true, price: true } })
+  const productBySlug = new Map(productsFromDb.map((product) => [product.slug, product]))
+
+  const getProduct = (slug: string) => {
+    const product = productBySlug.get(slug)
+
+    if (!product) {
+      throw new Error(`Produto com slug "${slug}" não encontrado`)
+    }
+
+    return product
+  }
+
+  const tecladoK600 = getProduct('teclado-mecanico-k600')
+  const mouseProX = getProduct('mouse-ultralight-pro-x')
+  const monitorUltrawide = getProduct('monitor-ultrawide-34')
+  const cadeiraErgo = getProduct('cadeira-ergopro')
+
+  await prisma.order.create({
+    data: {
+      userId: user1.id,
+      total: tecladoK600.price.mul(2).add(mouseProX.price),
+      status: 'PAID',
+      shippingAddress: {
+        cep: '01310100',
+        street: 'Av. Paulista',
+        number: '1578',
+        complement: 'Apto 101',
+        neighborhood: 'Bela Vista',
+        city: 'São Paulo',
+        state: 'SP',
+        country: 'BR',
+      },
+      paymentMethod: 'credit_card',
+      items: {
+        create: [
+          { productId: tecladoK600.id, price: tecladoK600.price, quantity: 2, size: 'ANSI' },
+          { productId: mouseProX.id, price: mouseProX.price, quantity: 1, size: 'Único' },
+        ],
+      },
+    },
+  })
+
+  await prisma.order.create({
+    data: {
+      userId: user2.id,
+      total: monitorUltrawide.price.add(cadeiraErgo.price),
+      status: 'SHIPPED',
+      shippingAddress: {
+        cep: '20040020',
+        street: 'Av. Rio Branco',
+        number: '156',
+        neighborhood: 'Centro',
+        city: 'Rio de Janeiro',
+        state: 'RJ',
+        country: 'BR',
+      },
+      paymentMethod: 'pix',
+      items: {
+        create: [
+          { productId: monitorUltrawide.id, price: monitorUltrawide.price, quantity: 1, size: '34"' },
+          { productId: cadeiraErgo.id, price: cadeiraErgo.price, quantity: 1, size: 'Único' },
+        ],
+      },
+    },
+  })
+
+  console.log('2 pedidos criados')
+  console.log('Seed TechStation finalizado')
 }
 
 main()
+  .catch((error) => {
+    console.error('Erro no seed:', error instanceof Error ? error.message : error)
+    process.exitCode = 1
+  })
+  .finally(() => prisma.$disconnect())

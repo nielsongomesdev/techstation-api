@@ -45,16 +45,16 @@ O esquema do banco de dados (`prisma/schema.prisma`) inclui os seguintes modelos
 
 ## 🚀 Como Executar Localmente
 
-**Pré-requisitos:** Node.js 18+, PostgreSQL local/container e arquivo `.env` configurado.
+**Pré-requisitos:** Node.js 18+, PostgreSQL local/container e arquivo `.env` configurado a partir do `.env.example`.
 
 ```bash
 # 1. Instalar dependências
 npm install
 
-# 2. Subir banco de dados (Migrations)
-npm run prisma:migrate
+# 2. Criar as tabelas (aplica as migrations versionadas em prisma/migrations)
+npm run prisma:deploy
 
-# 3. Popular banco com dados iniciais (Seed)
+# 3. Popular banco com dados de exemplo (Seed)
 npm run prisma:seed
 
 # 4. Rodar em desenvolvimento
@@ -62,3 +62,25 @@ npm run dev
 
 # 5. Rodar bateria de testes
 npm run test
+```
+
+## 🗄️ Banco de Dados
+
+As migrations ficam versionadas em `prisma/migrations`. Com elas, um banco novo é recriado do zero com dois comandos: `npm run prisma:deploy` e `npm run prisma:seed`.
+
+* **Banco novo (vazio):** `npm run prisma:deploy` cria todas as tabelas, índices e regras de integridade.
+* **Banco que já existia antes das migrations versionadas:** marque a migration inicial como aplicada e depois aplique as seguintes:
+
+```bash
+npx prisma migrate resolve --applied 20270101013309_init
+npm run prisma:deploy
+```
+
+* **Alterar o schema em desenvolvimento:** edite `prisma/schema.prisma` e rode `npm run prisma:migrate` para gerar a nova migration.
+
+### Seed
+
+O seed cria 8 categorias, 25 produtos, 3 usuários de exemplo e 2 pedidos.
+
+* Ele **não roda em banco que já tem dados**. Para apagar tudo e recriar os dados de exemplo, use `SEED_RESET=true npm run prisma:seed`.
+* A senha dos usuários de exemplo vem de `SEED_USER_PASSWORD`. Sem essa variável, os usuários recebem uma senha aleatória e não conseguem entrar.
