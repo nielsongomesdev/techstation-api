@@ -4,7 +4,10 @@ export default defineConfig({
 	test: {
 		globals: true,
 		environment: "node",
+		globalSetup: ["./src/tests/global-setup.ts"],
 		setupFiles: ["./src/tests/setup.ts"],
-		testTimeout: 10000, // 10 segundos de timeout para cada teste
+		fileParallelism: false,
+		testTimeout: 15000,
+		hookTimeout: 30000,
 	},
 });

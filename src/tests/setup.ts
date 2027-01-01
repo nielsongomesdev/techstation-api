@@ -1,16 +1,11 @@
 import "dotenv/config";
-import { beforeAll, afterAll } from "vitest";
-import { prisma } from "../utils/prisma";
+import { afterAll } from "vitest";
+import { applyTestEnvironment } from "./test-env";
 
-// Executado antes de todos os testes
-beforeAll(async () => {
-	// Aqui podemos configurar o banco de dados de teste
-	console.log("🧪 Iniciando testes...");
-});
+applyTestEnvironment();
 
-// Executado depois de todos os testes
 afterAll(async () => {
-	// Limpar conexão com banco
+	const { prisma } = await import("../utils/prisma");
+
 	await prisma.$disconnect();
-	console.log("✅ Testes finalizados");
 });
